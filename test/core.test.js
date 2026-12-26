@@ -81,3 +81,13 @@ test('설치 식별자는 이 앱 주소여야 함(같은 도메인의 다른 �
   const m = JSON.parse(require('fs').readFileSync(__dirname + '/../manifest.webmanifest', 'utf8')), o = 'https://todayplus.github.io';
   assert.strictEqual(new URL(m.id, o).href, o + '/card-note/'); assert.strictEqual(new URL(m.scope, o + '/card-note/').href, o + '/card-note/');
 });
+test('알림 기록 파일: 줄바꿈이 있든 없든 건별로 읽고, 지난 것은 건너뜀', () => {
+  const a = '@@1798262640@메시지@1544-7000@[Web발신]\n신한카드(1234)승인 12,000원 12/26 14:12 스타벅스', b = '@@1798262700@카카오톡@신한카드@신한카드(1234)승인 9,000원 12/26 14:13 a@b 식당';
+  for (const sep of ['', '\n']) { const r = C.readLog(a + sep + b); assert.strictEqual(r.length, 2); assert.strictEqual(r[0].ts, 1798262640000); assert.ok(!r[0].t.startsWith('1544')); assert.ok(r[1].t.startsWith('신한카드\n')); assert.ok(r[1].t.endsWith('a@b 식당')); }
+  assert.strictEqual(C.readLog(a + b, 1798262640000).length, 1); assert.strictEqual(C.readLog('일반 글').length, 0);
+});
+test('MacroDroid 알림 조건: 결제만 통과', () => {
+  const re = /^.*(\d ?원.*(승인|결제|취소|출금|사용)|(승인|결제|취소|출금|사용).*\d ?원|해외.{0,6}승인).*$/s;
+  for (const c of cases) if (!/토스|카카오뱅크/.test(c[0])) assert.ok(re.test(c[1]), c[0]);
+  assert.ok(re.test('4,200원 결제 | 세븐일레븐')); assert.ok(!re.test('오늘 저녁 뭐 먹어?')); assert.ok(!re.test('인증번호 123456'));
+});

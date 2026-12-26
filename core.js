@@ -190,6 +190,17 @@
     return out;
   }
 
+  /** 자동화 앱이 쌓은 기록: @@유닉스초@앱 이름@알림 제목@알림 내용 (줄바꿈 유무와 관계없이 읽는다) */
+  function readLog(text, after) {
+    const out = [], re = /@@(\d{10})\d*@([^@\n]*)@([\s\S]*?)(?=@@\d{10}\d*@|$)/g; let m;
+    while ((m = re.exec(String(text || '')))) {
+      const ts = +m[1] * 1000; if (after && ts <= after) continue;
+      const i = m[3].indexOf('@'), title = i < 0 ? '' : m[3].slice(0, i).trim(), body = (i < 0 ? m[3] : m[3].slice(i + 1)).trim();
+      if (body) out.push({ t: (/^[\d\-+ ]*$/.test(title) ? '' : title + '\n') + body.slice(0, 1000), ts, p: m[2].trim() });
+    }
+    return out;
+  }
+
   /* ---------- 카드 짝짓기 · 중복 · 취소 ---------- */
   const digitsMatch = (mask, last4) => mask && last4 && mask.length === last4.length && [...mask].every((c, i) => c === '*' || last4[i] === '*' || c === last4[i]);
   function matchCard(p, cards) {
@@ -390,5 +401,5 @@
     return { credit, check };
   }
 
-  return { CATS, ISSUERS, WALLETS, issuerName, parse, split, ingest, matchCard, digitsMatch, categorize, normMerchant, hash, addYm, lastDay, signed, engine, rulesOf, billYm, bill, nextBill, recurring, doubles, yearDeduct, ymd, hm };
+  return { CATS, ISSUERS, WALLETS, issuerName, parse, split, readLog, ingest, matchCard, digitsMatch, categorize, normMerchant, hash, addYm, lastDay, signed, engine, rulesOf, billYm, bill, nextBill, recurring, doubles, yearDeduct, ymd, hm };
 });

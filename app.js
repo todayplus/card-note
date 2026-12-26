@@ -11,7 +11,7 @@ const today = () => C.ymd(new Date()), thisYm = () => today().slice(0, 7);
 const md = d => +d.slice(5, 7) + '월 ' + +d.slice(8) + '일', wd = d => '일월화수목금토'[new Date(d + 'T12:00').getDay()];
 const COLORS = ['#1f3a5f', '#0f5c6e', '#1d7a4c', '#8a6d1a', '#a8481f', '#8c2f4b', '#55439a', '#3b4448'];
 const demo = new URLSearchParams(location.search).has('demo');
-const blank = () => ({ v: 1, cards: [], txs: [], learned: {}, perk: {}, seen: {}, budget: 0, salary: 0, pair: '', theme: '', lastBackup: '' });
+const blank = () => ({ v: 1, cards: [], txs: [], learned: {}, perk: {}, seen: {}, logTs: 0, logOn: false, budget: 0, salary: 0, pair: '', theme: '', lastBackup: '' });
 let S = blank(), tab = 'home', ym = thisYm(), filt = { q: '', card: '', cat: '', cal: false, day: '' }, pick = 'food', catalog = [], key = null, salt = null, locked = false, rev = 0, E = null, form = null;
 
 /* ---------- 저장: 이 기기의 IndexedDB. 잠금을 켜면 AES-GCM 으로 암호화 ---------- */
@@ -115,9 +115,8 @@ function stat() {
   <h2>회사경비</h2><div class="box between" style="align-items:center"><span>${biz.length}건 · <b class="num">${won(sumOf(biz))}</b></span>${biz.length ? btn('csvBiz', '엑셀용 파일', 'link') : '<span class="sub">내역에서 회사경비를 켜면 모입니다</span>'}</div>
   <h2>${y}년 카드 소득공제 문턱</h2><div class="box">${S.salary ? `<p>${tot >= th ? `<b class="ok">문턱을 ${won(tot - th)} 넘었습니다.</b> 넘은 금액은 신용 15%, 체크 30%로 공제됩니다.` : `<b>${won(th - tot)}</b> 더 쓰면 문턱(총급여의 25%, ${won(th)})을 넘습니다.`}</p><div class="gauge plain"><i class="${tot >= th ? 'full' : ''}" style="width:${Math.min(100, tot / th * 100)}%"></i></div>` : '<p>총급여를 넣으면 공제가 시작되는 금액까지 얼마 남았는지 보여 드립니다.</p>'}<p class="sub" style="margin-top:8px">신용 ${won(dv.credit)} · 체크 ${won(dv.check)}<br>앱에 기록된 금액만 셉니다. 세금, 공과금, 통신, 보험, 관리비, 상품권, 해외, 회사경비는 뺐습니다. 공제 한도와 추가공제는 홈택스에서 확인하세요.</p>${btn('salary', S.salary ? '총급여 바꾸기' : '총급여 입력', 'link')}</div>`;
 }
-const isAndroid = /Android/i.test(navigator.userAgent);
-const syncLink = cls => isAndroid && S.pair ? `<a class="${cls}" style="display:inline-flex;align-items:center" href="intent://sync#Intent;scheme=cardnote;package=kr.todayplus.cardnote;S.browser_fallback_url=${encodeURIComponent(REPO + '/releases')};end">새 알림 가져오기</a>` : '';
-const more = () => `<h1>더보기</h1><h2>결제 알림</h2><div class="list">${btn('auto', '<span class="g" style="flex:1">자동감지 연결<br><span class="sub">문자·카카오톡·카드 앱 알림</span></span><span class="sub">' + (S.pair ? '연결됨' : '연결 안 됨') + '</span>')}${btn('paste', '문자·알림 붙여넣기')}${btn('fileText', '카카오톡 대화·문자 파일 가져오기')}</div>
+const syncLink = cls => S.logOn ? btn('sync', '새 알림 가져오기', cls) : '';
+const more = () => `<h1>더보기</h1><h2>결제 알림</h2><div class="list">${btn('auto', '<span class="g" style="flex:1">자동감지 연결<br><span class="sub">문자·카카오톡·카드 앱 알림</span></span><span class="sub">' + (S.logOn ? '연결됨' : '연결 안 됨') + '</span>')}${btn('paste', '문자·알림 붙여넣기')}${btn('fileText', '카카오톡 대화·문자 파일 가져오기')}</div>
 <h2>안전</h2><div class="list">${btn('lock', `<span class="g" style="flex:1">암호 잠금<br><span class="sub">켜면 기록을 암호화해 저장합니다</span></span><span class="sub">${key ? '켜짐' : '꺼짐'}</span>`)}${btn('backup', `<span class="g" style="flex:1">백업 파일 만들기<br><span class="sub">${S.lastBackup ? '마지막 ' + S.lastBackup : '아직 백업하지 않았습니다'}</span></span>`)}${btn('restore', '백업 불러오기')}${btn('csvAll', '전체 내역 엑셀용(CSV) 저장')}</div>
 <h2>설정</h2><div class="list">${btn('budget', `<span class="g" style="flex:1">월 예산</span><span class="sub num">${S.budget ? won(S.budget) : '없음'}</span>`)}${btn('salary', `<span class="g" style="flex:1">총급여(연)</span><span class="sub num">${S.salary ? won(S.salary) : '없음'}</span>`)}${btn('theme', `<span class="g" style="flex:1">화면 색</span><span class="sub">${({ '': '기기 설정', light: '밝게', dark: '어둡게' })[S.theme || '']}</span>`)}${deferred ? btn('install', '홈 화면에 앱 설치') : ''}${btn('demo', '예시 보기')}${btn('wipe', '<span class="bad">모든 기록 지우기</span>')}</div>
 <p class="sub" style="margin-top:16px">카드번호는 끝 4자리만 받습니다. 비밀번호, 유효기간, CVC는 저장하지 않습니다.</p>`;
@@ -195,10 +194,10 @@ function receive(items, src) {
   if (locked) { waiting.push([items, src]); return; }
   const n = { new: 0, dup: 0, cancel: 0, no: 0 }; let last = null;
   for (const it of items.slice().sort((a, b) => (a.ts || 0) - (b.ts || 0))) {
-    const id = C.hash(it.t + '|' + Math.floor((it.ts || 0) / 6e4));
+    const id = seenId(it);
     if (src === 'auto' && S.seen[id]) { n.dup++; continue; }
     const p = C.parse(it.t, it.ts || Date.now(), it.p || src);
-    if (!p) { n.no++; continue; }
+    if (!p) { n.no++; if (src === 'auto') S.seen[id] = it.ts || Date.now(); continue; }
     const r = C.ingest(S, p, uid()); n[r]++; if (r === 'new') last = S.txs[S.txs.length - 1];
     if (src === 'auto') S.seen[id] = it.ts || Date.now();
   }
@@ -208,6 +207,26 @@ function receive(items, src) {
   toast(msg || (src === 'auto' ? '새 알림이 없습니다' : '결제 내용을 찾지 못했습니다'));
   if (n.new === 1 && last.review && src !== 'auto') txSheet(last);
 }
+/** 연결한 기록 파일을 읽는다. ask 가 거짓이면 권한이 이미 있을 때만 조용히 읽는다. */
+async function logText(ask) {
+  try {
+    const h = await kv('readonly', s => s.get('log')); if (!h) return null;
+    let p = h.queryPermission ? await h.queryPermission({ mode: 'read' }) : 'granted';
+    if (p !== 'granted' && ask) p = await h.requestPermission({ mode: 'read' });
+    return p === 'granted' ? await (await h.getFile()).text() : null;
+  } catch (e) { console.warn(e); return null; }
+}
+function readLog(text, loud) {
+  const items = C.readLog(text, S.logTs ? S.logTs - 2 * 864e5 : 0);
+  if (loud && !/@@\d{10}/.test(text)) return toast('카드노트용 알림 기록이 아닙니다. 매크로의 기록 내용을 확인하세요.');
+  const fresh = items.filter(i => !S.seen[seenId(i)]);
+  if (!loud && !fresh.length) return;
+  S.logOn = true; if (items.length) S.logTs = Math.max(S.logTs || 0, ...items.map(i => i.ts));
+  receive(fresh, 'auto');
+}
+const autoSync = async () => { if (!demo && !locked && S.logOn && !sheet.open) { const t = await logText(false); if (t != null && !locked) readLog(t, false); } };
+const copy = t => navigator.clipboard.writeText(t).then(() => toast('복사했습니다'), () => toast('복사하지 못했습니다'));
+const seenId = it => C.hash(it.t + '|' + Math.floor((it.ts || 0) / 6e4));
 let pending = null;
 function takeHash() {
   const h = location.hash;
@@ -245,7 +264,23 @@ const A = {
   paste: async () => { open('문자·알림 붙여넣기', `<form data-f="paste"><label class="f">결제 알림 내용<textarea name="t" required placeholder="[Web발신]&#10;신한카드(1234)승인 12,000원 ..."></textarea></label><div class="btns">${navigator.clipboard && navigator.clipboard.readText ? btn('clip', '복사한 글 넣기', 'btn line') : ''}<button class="btn">추가</button></div></form>`); },
   clip: async () => { try { sheet.querySelector('textarea').value = await navigator.clipboard.readText(); } catch (e) { toast('붙여넣기 권한이 없습니다. 입력칸을 길게 눌러 붙여넣으세요.'); } },
   fileText: () => pickFile('.txt,.csv,text/plain', t => receive(C.split(t), 'file')),
-  auto: () => open('자동감지 연결', `<p>브라우저 앱은 다른 앱의 알림을 읽을 수 없습니다. 그래서 알림만 읽는 작은 안드로이드 앱을 함께 씁니다. 이 앱에는 인터넷 권한이 없어 알림을 밖으로 보낼 수 없습니다.</p><ol class="steps"><li><a class="link" target="_blank" rel="noopener noreferrer" href="${REPO}/releases">GitHub 배포 페이지</a>에서 cardnote-collector.apk를 받아 설치합니다.</li><li>감지 앱을 열고 <b>알림 읽기 허용</b>을 누른 뒤 ‘카드노트 알림 감지’를 켭니다. 켜지지 않으면 앱 정보 오른쪽 위 메뉴에서 ‘제한된 설정 허용’을 먼저 누릅니다.</li><li>감지 앱을 다시 열고 <b>카드노트로 보내기</b>를 누릅니다.</li></ol><p class="sub">그다음부터는 감지 앱 아이콘을 누르면 모인 결제가 자동으로 정리되면서 카드노트가 열립니다. 카카오톡은 알림에 메시지 내용이 보이도록 설정돼 있어야 합니다.</p><p class="sub" style="margin-top:10px">감지 앱 없이도 문자를 길게 눌러 공유 → 카드노트로 보내거나 붙여넣을 수 있습니다. 공유는 카드노트를 홈 화면에 설치한 뒤 쓸 수 있습니다.</p>${S.pair ? `<div class="btns">${btn('unpair', '연결 끊기', 'btn del')}</div>` : ''}`),
+  auto: () => open('자동감지 연결', `<p>Play 스토어의 자동화 앱 MacroDroid가 결제 알림을 폰 안의 파일에 모으고, 카드노트가 그 파일을 읽습니다. 처음 한 번만 설정하면 됩니다.</p><ol class="steps">
+<li><a class="link" target="_blank" rel="noopener noreferrer" href="https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid">MacroDroid</a>를 설치하고 <b>매크로 추가</b>를 누릅니다.</li>
+<li><b>트리거</b>: 알림(Notification) → 알림 받음 → 앱 선택에서 문자, 카카오톡, 카드 앱을 고릅니다. 알림 내용은 <b>일치(Matches)</b>로 두고 <b>정규식 사용</b>을 켠 뒤 아래 조건을 붙여넣습니다.<br>${btn('copyRe', '알림 조건 복사', 'btn line')}</li>
+<li><b>동작</b>: 파일(Files) → 파일에 쓰기(Write to File) → 폴더는 내장 저장공간 Documents 안에 새 폴더 <b>CardNote</b>, 파일 이름은 <b>cardnote.txt</b>, <b>파일에 추가(Append)</b>를 고르고 아래 내용을 붙여넣습니다.<br>${btn('copyLog', '기록 내용 복사', 'btn line')}</li>
+<li>매크로 이름을 적고 저장합니다. 결제 알림이 한 번 온 뒤 아래에서 파일을 고르면 끝입니다.</li></ol>
+<div class="btns">${btn('pickLog', S.logOn ? '파일 다시 고르기' : 'cardnote.txt 고르기', 'btn')}</div>
+<p class="sub" style="margin-top:14px">조건에 맞는 알림만 저장됩니다. 카카오톡은 알림에 메시지 내용이 보이도록 설정돼 있어야 합니다. 파일은 암호화되지 않으니 가끔 지워도 됩니다. 이미 가져온 내역은 그대로 남습니다.</p>${S.logOn ? `<div class="btns">${btn('logOff', '연결 끊기', 'btn del')}</div>` : ''}`),
+  copyRe: () => copy('(?s).*(\\d ?원.*(승인|결제|취소|출금|사용)|(승인|결제|취소|출금|사용).*\\d ?원|해외.{0,6}승인).*'), copyLog: () => copy('@@{system_time}@{not_app_name}@{not_title}@{notification}'),
+  pickLog: async () => {
+    if (demo) return toast('예시 화면에서는 연결할 수 없습니다');
+    if (!window.showOpenFilePicker) return pickFile('.txt,text/plain', t => readLog(t, true));
+    let h; try { [h] = await showOpenFilePicker({ types: [{ description: '알림 기록', accept: { 'text/plain': ['.txt'] } }] }); } catch (e) { if (e.name === 'AbortError') return; return pickFile('.txt,text/plain', t => readLog(t, true)); }
+    try { await kv('readwrite', s => s.put(h, 'log')); } catch (e) { console.warn(e); }
+    readLog(await (await h.getFile()).text(), true);
+  },
+  sync: async () => { const t = await logText(true); if (t == null) A.pickLog(); else readLog(t, true); },
+  logOff: async () => { S.logOn = false; await kv('readwrite', s => s.delete('log')); save(); close(); render(); },
   pair: () => { S.pair = pending.k; const i = pending.items; pending = null; receive(i, 'auto'); }, unpair: () => { S.pair = ''; save(); close(); render(); },
   copyAi: () => { const n = sheet.querySelector('[name=n]').value.trim(); if (!n) return toast('카드 이름을 먼저 적어 주세요'); navigator.clipboard.writeText(PROMPT(n)).then(() => toast('복사했습니다. Claude에 붙여넣으세요.'), () => toast('복사하지 못했습니다')); },
   perfNot: (v, el) => { const a = form.card.perfNot = form.card.perfNot || [], i = a.indexOf(v); i < 0 ? a.push(v) : a.splice(i, 1); el.setAttribute('aria-pressed', i < 0); },
@@ -272,7 +307,7 @@ document.addEventListener('input', e => {
   if (el.dataset.i === 'adv') { form = { adv: el.value }; const d = document.createElement('div'); d.innerHTML = advise(); $('#adv').innerHTML = d.querySelector('#adv').innerHTML; form = null; }
 });
 const F = {
-  unlock: async f => { const box = await kv('readonly', s => s.get('state')); try { const slt = unb64(box.salt), k = await derive(f.pw.value, slt); S = validState(await unseal(box, k)); key = k; salt = slt; locked = false; E = null; toast(''); render(); approve(); waiting.splice(0).forEach(w => receive(...w)); } catch (e) { toast('암호가 맞지 않습니다'); f.pw.select(); } },
+  unlock: async f => { const box = await kv('readonly', s => s.get('state')); try { const slt = unb64(box.salt), k = await derive(f.pw.value, slt); S = validState(await unseal(box, k)); key = k; salt = slt; locked = false; E = null; toast(''); render(); approve(); waiting.splice(0).forEach(w => receive(...w)); autoSync(); } catch (e) { toast('암호가 맞지 않습니다'); f.pw.select(); } },
   tx: (f, id) => {
     const amount = num(f.amount.value); if (!amount) return toast('금액을 넣어 주세요');
     let t = S.txs.find(x => x.id === id); const m = C.normMerchant(f.merchant.value); if (!t) S.txs.push(t = { id: uid(), app: 'manual' }); else if (f.cat.value === t.cat && m !== t.merchant && t.cat === 'etc') f.cat.value = C.categorize(m, S.learned);
@@ -315,11 +350,11 @@ function demoState() {
   try { const j = await (await fetch('cards.json')).json(); catalog = j.cards; catalog.checked = j.checked; } catch (e) { }
   if (demo) { S = demoState(); return render(); }
   try { const [r, b] = [await kv('readonly', s => s.get('rev')), await kv('readonly', s => s.get('state'))]; rev = r || 0; if (b && b.enc) locked = true; else if (b) S = validState(b); } catch (e) { toast('저장된 기록을 열지 못했습니다'); console.error(e); }
-  render(); takeHash();
+  render(); takeHash(); autoSync();
 })();
 addEventListener('hashchange', takeHash);
 document.addEventListener('visibilitychange', async () => { // 다른 창에서 바뀐 기록을 덮어쓰지 않게 다시 읽는다
-  if (document.hidden || demo || locked || sheet.open) return; await chain; const r = await kv('readonly', s => s.get('rev')); if (!r || r === rev) return;
-  const b = await kv('readonly', s => s.get('state')); rev = r; try { if (b.enc) { if (!key || b64(salt) !== b.salt) { key = null; S = blank(); locked = true; } else S = validState(await unseal(b, key)); } else S = validState(b); E = null; render(); } catch (e) { console.error(e); }
+  if (document.hidden || demo || locked || sheet.open) return; await chain; const r = await kv('readonly', s => s.get('rev')); if (!r || r === rev) return autoSync();
+  const b = await kv('readonly', s => s.get('state')); rev = r; try { if (b.enc) { if (!key || b64(salt) !== b.salt) { key = null; S = blank(); locked = true; } else S = validState(await unseal(b, key)); } else S = validState(b); E = null; render(); autoSync(); } catch (e) { console.error(e); }
 });
 })();
