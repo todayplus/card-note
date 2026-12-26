@@ -77,3 +77,7 @@ test('여러 건 나누기', () => {
 });
 test('카드 자료: 분류 이름과 구간 수가 맞음', () => { for (const c of cat) { assert.ok(C.ISSUERS.some(i => i[0] === c.issuer)); const rs = c.rules.concat(...(c.choices || []).map(g => g.options.flatMap(o => o.rules))); for (const r of rs) { for (const k of r.cats) assert.ok(k === '*' || C.CATS[k], c.key + k); if (Array.isArray(r.cap)) assert.strictEqual(r.cap.length, c.tiers.length, c.key + r.name); } } });
 test('분류: 지점 이름의 시청은 세금이 아님', () => { assert.strictEqual(C.categorize('스타벅스 시청점'), 'cafe'); assert.strictEqual(C.categorize('서울특별시 중구청'), 'tax'); });
+test('설치 식별자는 이 앱 주소여야 함(같은 도메인의 다른 앱과 겹치지 않게)', () => {
+  const m = JSON.parse(require('fs').readFileSync(__dirname + '/../manifest.webmanifest', 'utf8')), o = 'https://todayplus.github.io';
+  assert.strictEqual(new URL(m.id, o).href, o + '/card-note/'); assert.strictEqual(new URL(m.scope, o + '/card-note/').href, o + '/card-note/');
+});
