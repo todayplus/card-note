@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">카드노트 감지</string>
+    <string name="listener_name">카드노트 알림 감지</string>
+</resources>

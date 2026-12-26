@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>카드노트</title>
+<meta name="description" content="카드 결제 알림을 모아 사용내역, 실적, 혜택, 결제예정금액을 정리하는 앱. 기록은 이 기기에만 저장됩니다.">
+<meta name="theme-color" content="#edf1f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11181b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="view" aria-live="off"></main>
+<nav id="nav" aria-label="메뉴" hidden></nav>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status" popover="manual"></div>
+<noscript>자바스크립트를 켜야 쓸 수 있습니다.</noscript>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

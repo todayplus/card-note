@@ -1,0 +1,6 @@
+android/**/build/
+android/.gradle/
+*.jks
+*.apk
+node_modules/
+카드노트_*
