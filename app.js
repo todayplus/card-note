@@ -11,8 +11,8 @@ const today = () => C.ymd(new Date()), thisYm = () => today().slice(0, 7);
 const md = d => +d.slice(5, 7) + '월 ' + +d.slice(8) + '일', wd = d => '일월화수목금토'[new Date(d + 'T12:00').getDay()];
 const COLORS = ['#1f3a5f', '#0f5c6e', '#1d7a4c', '#8a6d1a', '#a8481f', '#8c2f4b', '#55439a', '#3b4448'];
 const demo = new URLSearchParams(location.search).has('demo');
-const blank = () => ({ v: 1, cards: [], txs: [], learned: {}, perk: {}, seen: {}, logTs: 0, logOn: false, budget: 0, salary: 0, pair: '', theme: '', lastBackup: '' });
-let S = blank(), tab = 'home', ym = thisYm(), filt = { q: '', card: '', cat: '', cal: false, day: '' }, pick = 'food', catalog = [], key = null, salt = null, locked = false, rev = 0, E = null, form = null;
+const blank = () => ({ v: 1, cards: [], txs: [], learned: {}, perk: {}, seen: {}, logTs: 0, logOn: false, rates: {}, budget: 0, salary: 0, pair: '', theme: '', lastBackup: '' });
+let S = blank(), tab = 'home', ym = thisYm(), filt = { q: '', card: '', cat: '', cal: false, day: '' }, pick = 'food', catalog = [], seed = {}, key = null, salt = null, locked = false, rev = 0, E = null, form = null;
 
 /* ---------- 저장: 이 기기의 IndexedDB. 잠금을 켜면 AES-GCM 으로 암호화 ---------- */
 let dbp;
@@ -29,6 +29,22 @@ function save() {
   const snap = JSON.stringify(S), k = key, slt = salt;
   chain = chain.then(async () => { const obj = JSON.parse(snap), body = k ? await seal(obj, k, slt) : obj; rev = Date.now(); const r = rev; await kv('readwrite', s => { s.put(r, 'rev'); return s.put(body, 'state'); }); }).catch(e => { console.error(e); toast('저장하지 못했습니다. 저장공간을 확인하고 백업해 두세요.'); });
   return chain;
+}
+const rates = () => Object.assign({}, seed, S.rates);
+const fxStr = f => f.cur + ' ' + f.amt.toLocaleString('en-US', { minimumFractionDigits: f.amt % 1 ? 2 : 0 });
+/** 같은 도메인의 환율계산기가 매일 받아 두는 수출입은행 환율을 읽어 날짜별로 쌓는다 */
+async function loadRates() {
+  try { seed = (await (await fetch('rates.json')).json()).rates || {}; } catch (e) { }
+  try {
+    const r = await fetch(new URL('../exchange-rate-calculator/data/kexim.json', location.origin + location.pathname)); if (!r.ok) return; const j = await r.json(), o = {};
+    if (!/^\d{4}-\d\d-\d\d$/.test(j.date)) return;
+    for (const [k, v] of Object.entries(j.rates || {})) if (v.tts > 0 && v.unit > 0) o[k === 'CNH' ? 'CNY' : k] = Math.round(v.tts / v.unit * 1e6) / 1e6;
+    if (o.USD) seed[j.date] = o;
+  } catch (e) { console.warn(e); }
+}
+function applyRates() { // 잠금이 풀린 뒤에만 부른다
+  const have = Object.keys(S.rates || {}).length; S.rates = Object.assign({}, S.rates, seed);
+  const n = C.fillFx(S, S.rates); if (n || Object.keys(S.rates).length !== have) save(); return n;
 }
 const engine = () => E || (E = C.engine(S));
 const cardOf = id => S.cards.find(c => c.id === id);
@@ -51,7 +67,7 @@ function render() {
   nav.innerHTML = '<div>' + [['home', '홈'], ['list', '내역'], ['cards', '카드'], ['stat', '분석'], ['more', '더보기']].map(([k, n]) => `<button type="button" data-a="tab" data-v="${k}" ${tab === k ? 'aria-current="page"' : ''}>${svg(k)}${n}</button>`).join('') + '</div>';
   view.innerHTML = (demo ? `<div class="alert" style="margin:0 0 16px"><span>예시 화면입니다. 저장되지 않습니다.</span>${btn('leaveDemo', '끝내기', 'link')}</div>` : '') + ({ home, list, cards: cardsView, stat, more })[tab]();
 }
-const txRow = t => { const c = cardOf(t.cardId); return `<button type="button" data-a="tx" data-v="${t.id}">${dot(c)}<span class="g" style="flex:1;min-width:0"><span class="${t.cancelled ? 'strike' : ''}">${esc(t.merchant)}</span><br><span class="sub">${t.time} · ${esc(C.CATS[t.cat] || '기타')}${t.inst > 1 ? ' · ' + t.inst + '개월' : ''}${t.memo ? ' · ' + esc(t.memo) : ''}</span></span><span class="r num"><span class="${t.cancelled ? 'strike' : ''}">${t.fx && !t.amount ? esc(t.fx.cur + ' ' + t.fx.amt.toLocaleString()) : won(t.neg ? -t.amount : t.amount)}</span><br>${t.cancelled ? '<span class="tag">취소됨</span>' : t.review ? '<span class="tag">확인 필요</span>' : t.biz ? '<span class="tag">회사경비</span>' : ''}</span></button>`; };
+const txRow = t => { const c = cardOf(t.cardId); return `<button type="button" data-a="tx" data-v="${t.id}">${dot(c)}<span class="g" style="flex:1;min-width:0"><span class="${t.cancelled ? 'strike' : ''}">${esc(t.merchant)}</span><br><span class="sub">${t.fx ? esc(fxStr(t.fx)) : t.time} · ${esc(C.CATS[t.cat] || '기타')}${t.inst > 1 ? ' · ' + t.inst + '개월' : ''}${t.memo ? ' · ' + esc(t.memo) : ''}</span></span><span class="r num"><span class="${t.cancelled ? 'strike' : ''}">${t.fx && !t.amount ? esc(fxStr(t.fx)) : won(t.neg ? -t.amount : t.amount)}</span><br>${t.cancelled ? '<span class="tag">취소됨</span>' : t.review ? '<span class="tag">확인 필요</span>' : t.est ? '<span class="tag">예상 환산</span>' : t.biz ? '<span class="tag">회사경비</span>' : ''}</span></button>`; };
 
 function gauge(v, tiers) {
   const max = tiers[tiers.length - 1], w = Math.min(100, v / max * 100);
@@ -118,7 +134,7 @@ function stat() {
 const syncLink = cls => S.logOn ? btn('sync', '새 알림 가져오기', cls) : '';
 const more = () => `<h1>더보기</h1><h2>결제 알림</h2><div class="list">${btn('auto', '<span class="g" style="flex:1">자동감지 연결<br><span class="sub">문자·카카오톡·카드 앱 알림</span></span><span class="sub">' + (S.logOn ? '연결됨' : '연결 안 됨') + '</span>')}${btn('paste', '문자·알림 붙여넣기')}${btn('fileText', '카카오톡 대화·문자 파일 가져오기')}</div>
 <h2>안전</h2><div class="list">${btn('lock', `<span class="g" style="flex:1">암호 잠금<br><span class="sub">켜면 기록을 암호화해 저장합니다</span></span><span class="sub">${key ? '켜짐' : '꺼짐'}</span>`)}${btn('backup', `<span class="g" style="flex:1">백업 파일 만들기<br><span class="sub">${S.lastBackup ? '마지막 ' + S.lastBackup : '아직 백업하지 않았습니다'}</span></span>`)}${btn('restore', '백업 불러오기')}${btn('csvAll', '전체 내역 엑셀용(CSV) 저장')}</div>
-<h2>설정</h2><div class="list">${btn('budget', `<span class="g" style="flex:1">월 예산</span><span class="sub num">${S.budget ? won(S.budget) : '없음'}</span>`)}${btn('salary', `<span class="g" style="flex:1">총급여(연)</span><span class="sub num">${S.salary ? won(S.salary) : '없음'}</span>`)}${btn('theme', `<span class="g" style="flex:1">화면 색</span><span class="sub">${({ '': '기기 설정', light: '밝게', dark: '어둡게' })[S.theme || '']}</span>`)}${deferred ? btn('install', '홈 화면에 앱 설치') : ''}${btn('demo', '예시 보기')}${btn('wipe', '<span class="bad">모든 기록 지우기</span>')}</div>
+<h2>설정</h2><div class="list">${btn('budget', `<span class="g" style="flex:1">월 예산</span><span class="sub num">${S.budget ? won(S.budget) : '없음'}</span>`)}${btn('salary', `<span class="g" style="flex:1">총급여(연)</span><span class="sub num">${S.salary ? won(S.salary) : '없음'}</span>`)}${btn('fxInfo', `<span class="g" style="flex:1">해외결제 환율</span><span class="sub num">${(r => r ? '달러 ' + r.rate.toLocaleString('ko-KR') + '원' : '없음')(C.rateOn(rates(), 'USD', today()))}</span>`)}${btn('theme', `<span class="g" style="flex:1">화면 색</span><span class="sub">${({ '': '기기 설정', light: '밝게', dark: '어둡게' })[S.theme || '']}</span>`)}${deferred ? btn('install', '홈 화면에 앱 설치') : ''}${btn('demo', '예시 보기')}${btn('wipe', '<span class="bad">모든 기록 지우기</span>')}</div>
 <p class="sub" style="margin-top:16px">카드번호는 끝 4자리만 받습니다. 비밀번호, 유효기간, CVC는 저장하지 않습니다.</p>`;
 
 /* ---------- 아래에서 올라오는 창 ---------- */
@@ -126,11 +142,17 @@ function open(title, body) { sheet.innerHTML = `<div class="sh"><header><h1>${ti
 const close = () => sheet.open && sheet.close();
 const opts = (o, v) => o.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${esc(n)}</option>`).join('');
 const cats = v => opts(Object.entries(C.CATS), v);
+const CURS = ['USD', 'JPY', 'EUR', 'CNY', 'GBP', 'HKD', 'SGD', 'AUD', 'CAD', 'THB', 'CHF', 'VND', 'TWD'];
+function fxNote(t) {
+  const r = t.fx && C.rateOn(rates(), t.fx.cur, t.date), base = '비워 두면 결제일 환율로 계산합니다. 카드사 앱에 확정 금액이 나오면 그 금액으로 고치세요.';
+  return t.est && r ? `${md(r.date)} 환율 ${r.rate.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원에 수수료 ${C.fxFee(cardOf(t.cardId))}%를 더한 예상액입니다. ${base}` : base;
+}
 function txSheet(t) {
   const isNew = !t; t = t || { id: '', merchant: '', amount: 0, date: today(), time: C.hm(new Date()), cardId: (live()[0] || {}).id || '', cat: 'etc', inst: 1 };
   const b = !isNew && t.cardId && !t.cancelled ? engine().benefit(cardOf(t.cardId), t.date.slice(0, 7)).per[t.id] : null;
-  open(isNew ? '결제 직접 입력' : '결제 내역', `<form data-f="tx" data-id="${t.id}">${t.fx ? `<p class="sub">해외 결제 ${esc(t.fx.cur)} ${t.fx.amt.toLocaleString()} · 원화 금액을 넣어 주세요</p>` : ''}${b ? `<p class="ok">${esc(b.name)} · 예상 ${won(b.v)}</p>` : ''}
-  <label class="f">금액<input name="amount" class="num" inputmode="numeric" data-money required value="${t.amount ? t.amount.toLocaleString() : ''}"></label><label class="f">가맹점<input name="merchant" required maxlength="40" value="${esc(t.merchant)}"></label>
+  open(isNew ? '결제 직접 입력' : '결제 내역', `<form data-f="tx" data-id="${t.id}">${b ? `<p class="ok">${esc(b.name)} · 예상 ${won(b.v)}</p>` : ''}
+  <div class="two"><label class="f">통화<select name="cur" data-i="cur">${opts([['', '원'], ['USD', '미국 달러'], ['JPY', '일본 엔'], ['EUR', '유로'], ['CNY', '중국 위안'], ['GBP', '영국 파운드'], ['HKD', '홍콩 달러'], ['SGD', '싱가포르 달러'], ['AUD', '호주 달러'], ['CAD', '캐나다 달러'], ['THB', '태국 바트'], ['CHF', '스위스 프랑'], ['VND', '베트남 동'], ['TWD', '대만 달러']].concat(t.fx && !CURS.includes(t.fx.cur) ? [[t.fx.cur, t.fx.cur]] : []), t.fx ? t.fx.cur : '')}</select></label><label class="f" data-fx ${t.fx ? '' : 'hidden'}>외화 금액<input name="famt" class="num" inputmode="decimal" value="${t.fx ? t.fx.amt : ''}"></label></div>
+  <label class="f"><span data-wl>${t.fx ? '원화 금액' : '금액'}</span><input name="amount" class="num" inputmode="numeric" data-money value="${t.amount ? t.amount.toLocaleString() : ''}"></label><p class="sub" data-fx ${t.fx ? '' : 'hidden'} style="margin-top:6px">${fxNote(t)}</p><label class="f">가맹점<input name="merchant" required maxlength="40" value="${esc(t.merchant)}"></label>
   <label class="f">카드<select name="cardId"><option value="">미지정</option>${opts(S.cards.map(c => [c.id, C.issuerName(c.issuer) + ' ' + c.name]), t.cardId)}</select></label>
   ${!isNew && !t.cardId && /^\d{4}$/.test(t.last4 || '') ? `<label class="ck"><input type="checkbox" name="remember" checked>끝자리 ${t.last4} 결제는 앞으로 이 카드로</label>` : ''}
   <div class="two"><label class="f">날짜<input type="date" name="date" required value="${t.date}"></label><label class="f">시각<input type="time" name="time" required value="${t.time}"></label><label class="f">분류<select name="cat">${cats(t.cat)}</select></label><label class="f">할부<select name="inst">${opts([[1, '일시불'], ...Array.from({ length: 35 }, (_, i) => [i + 2, i + 2 + '개월'])], t.inst || 1)}</select></label></div>
@@ -169,6 +191,7 @@ function cardForm(c) {
   form = { card: JSON.parse(JSON.stringify(c)) }; c = form.card; const p = c.pay || { day: 14, endPrev: true, end: 31 }, m = thisYm(), pm = C.addYm(m, -1), has = !!c.id;
   open(has ? '카드 수정' : '카드 등록', `<form data-f="card"><label class="f">카드 이름<input name="name" required maxlength="40" value="${esc(c.name)}"></label><div class="two"><label class="f">카드사<select name="issuer">${opts(C.ISSUERS.map(i => [i[0], i[1]]), c.issuer)}</select></label><label class="f">종류<select name="kind">${opts([['credit', '신용카드'], ['check', '체크카드']], c.kind)}</select></label></div>
   <label class="f">카드번호 끝 4자리 <span>(가족카드 등은 쉼표로)</span><input name="nums" inputmode="numeric" autocomplete="off" placeholder="1234" value="${esc((c.nums || []).join(', '))}"></label>
+  <label class="f">해외 수수료율(%)<input name="fxfee" inputmode="decimal" value="${C.fxFee(c)}"></label>
   ${(c.choices || []).map((g, i) => `<label class="f">${esc(g.label)}<select name="ch${i}">${opts(g.options.map((o, k) => [k, o.name]), (c.picked || [])[i] || 0)}</select></label>`).join('')}
   <h2>결제일</h2><p class="sub">카드사 앱에서 결제일과 이용기간을 확인해 맞춰 주세요. 체크카드는 쓰지 않습니다.</p><div class="two"><label class="f">결제일<input name="pday" type="number" min="1" max="31" value="${p.day}"></label><label class="f">이용기간 마감<select name="pend">${opts([['1', '지난달'], ['0', '이번 달']], p.endPrev ? '1' : '0')}</select></label><label class="f">마감일(말일은 31)<input name="pe" type="number" min="1" max="31" value="${p.end}"></label></div>
   <h2>실적</h2><label class="f">전월실적 구간(만원, 쉼표로)<input name="tiers" inputmode="decimal" placeholder="없으면 비움. 예: 30, 60, 120" value="${(c.tiers || []).map(t => t / 1e4).join(', ')}"></label>
@@ -201,6 +224,7 @@ function receive(items, src) {
     const r = C.ingest(S, p, uid()); n[r]++; if (r === 'new') last = S.txs[S.txs.length - 1];
     if (src === 'auto') S.seen[id] = it.ts || Date.now();
   }
+  applyRates();
   const old = Date.now() - 60 * 864e5; for (const k in S.seen) if (S.seen[k] < old) delete S.seen[k];
   save(); close(); render();
   const msg = [n.new && `새 결제 ${n.new}건`, n.cancel && `취소 ${n.cancel}건`, n.dup && src !== 'auto' && `이미 있는 결제 ${n.dup}건`, n.no && src !== 'auto' && `결제가 아닌 글 ${n.no}건`].filter(Boolean).join(', ');
@@ -225,6 +249,8 @@ function readLog(text, loud) {
   receive(fresh, 'auto');
 }
 const autoSync = async () => { if (!demo && !locked && S.logOn && !sheet.open) { const t = await logText(false); if (t != null && !locked) readLog(t, false); } };
+const MONEY = String.raw`(\d ?(원|달러|엔|유로|USD|JPY|EUR)|(USD|JPY|EUR|CNY|GBP|\$|€) ?\d)`, ACT = '(승인|결제|취소|출금|사용)';
+const RE_TEXT = `(?s).*(${MONEY}.*${ACT}|${ACT}.*${MONEY}).*`;
 const copy = t => navigator.clipboard.writeText(t).then(() => toast('복사했습니다'), () => toast('복사하지 못했습니다'));
 const seenId = it => C.hash(it.t + '|' + Math.floor((it.ts || 0) / 6e4));
 let pending = null;
@@ -243,7 +269,7 @@ function approve() { // 처음 보는 감지 앱이면 한 번 물어본다(다�
   open('감지 앱 연결', `<p>카드노트 알림 감지 앱이 보낸 알림 ${p.items.length}건이 도착했습니다. 직접 설치한 감지 앱이 맞으면 연결하세요. 다음부터는 묻지 않습니다.</p><div class="btns">${btn('close', '취소', 'btn line')}${btn('pair', '연결', 'btn')}</div>`);
 }
 function download(name, text, type) { const u = URL.createObjectURL(new Blob([text], { type })); const a = document.createElement('a'); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 3e4); }
-function csv(l, name) { const q = v => { v = String(v == null ? '' : v); if (/^[=+\-@\t]/.test(v) && !/^-?\d+$/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }; const rows = [['날짜', '시각', '카드', '가맹점', '분류', '금액', '할부', '회사경비', '메모']].concat(l.filter(t => !t.cancelled).sort((a, b) => a.ts - b.ts).map(t => [t.date, t.time, (cardOf(t.cardId) || {}).name || '', t.merchant, C.CATS[t.cat], C.signed(t), t.inst || 1, t.biz ? 'O' : '', t.memo || ''])); download(name, '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv'); }
+function csv(l, name) { const q = v => { v = String(v == null ? '' : v); if (/^[=+\-@\t]/.test(v) && !/^-?\d+$/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }; const rows = [['날짜', '시각', '카드', '가맹점', '분류', '금액', '외화', '환산', '할부', '회사경비', '메모']].concat(l.filter(t => !t.cancelled).sort((a, b) => a.ts - b.ts).map(t => [t.date, t.time, (cardOf(t.cardId) || {}).name || '', t.merchant, C.CATS[t.cat], C.signed(t), t.fx ? fxStr(t.fx) : '', t.fx ? (t.est ? '예상' : '확정') : '', t.inst || 1, t.biz ? 'O' : '', t.memo || ''])); download(name, '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv'); }
 function pickFile(accept, cb) { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => i.files[0] && i.files[0].text().then(cb); i.click(); }
 function validState(o) { if (!o || !Array.isArray(o.cards) || !Array.isArray(o.txs)) throw new Error('형식'); return Object.assign(blank(), o); }
 
@@ -266,12 +292,12 @@ const A = {
   fileText: () => pickFile('.txt,.csv,text/plain', t => receive(C.split(t), 'file')),
   auto: () => open('자동감지 연결', `<p>Play 스토어의 자동화 앱 MacroDroid가 결제 알림을 폰 안의 파일에 모으고, 카드노트가 그 파일을 읽습니다. 처음 한 번만 설정하면 됩니다.</p><ol class="steps">
 <li><a class="link" target="_blank" rel="noopener noreferrer" href="https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid">MacroDroid</a>를 설치하고 <b>매크로 추가</b>를 누릅니다.</li>
-<li><b>트리거</b>: 알림(Notification) → 알림 받음 → 앱 선택에서 문자, 카카오톡, 카드 앱을 고릅니다. 알림 내용은 <b>일치(Matches)</b>로 두고 <b>정규식 사용</b>을 켠 뒤 아래 조건을 붙여넣습니다.<br>${btn('copyRe', '알림 조건 복사', 'btn line')}</li>
+<li><b>트리거</b>: 알림(Notification) → 알림 받음 → 앱 선택에서 문자, 카카오톡, 카드 앱을 고릅니다. 알림 내용은 <b>일치(Matches)</b>로 두고 <b>정규식 사용</b>을 켠 뒤 아래 조건을 붙여넣습니다. 달러 결제도 포함된 조건입니다. 예전 조건을 쓰고 있으면 바꿔 넣으세요.<br>${btn('copyRe', '알림 조건 복사', 'btn line')}</li>
 <li><b>동작</b>: 파일(Files) → 파일에 쓰기(Write to File) → 폴더는 내장 저장공간 Documents 안에 새 폴더 <b>CardNote</b>, 파일 이름은 <b>cardnote.txt</b>, <b>파일에 추가(Append)</b>를 고르고 아래 내용을 붙여넣습니다.<br>${btn('copyLog', '기록 내용 복사', 'btn line')}</li>
 <li>매크로 이름을 적고 저장합니다. 결제 알림이 한 번 온 뒤 아래에서 파일을 고르면 끝입니다.</li></ol>
 <div class="btns">${btn('pickLog', S.logOn ? '파일 다시 고르기' : 'cardnote.txt 고르기', 'btn')}</div>
 <p class="sub" style="margin-top:14px">조건에 맞는 알림만 저장됩니다. 카카오톡은 알림에 메시지 내용이 보이도록 설정돼 있어야 합니다. 파일은 암호화되지 않으니 가끔 지워도 됩니다. 이미 가져온 내역은 그대로 남습니다.</p>${S.logOn ? `<div class="btns">${btn('logOff', '연결 끊기', 'btn del')}</div>` : ''}`),
-  copyRe: () => copy('(?s).*(\\d ?원.*(승인|결제|취소|출금|사용)|(승인|결제|취소|출금|사용).*\\d ?원|해외.{0,6}승인).*'), copyLog: () => copy('@@{system_time}@{not_app_name}@{not_title}@{notification}'),
+  copyRe: () => copy(RE_TEXT), copyLog: () => copy('@@{system_time}@{not_app_name}@{not_title}@{notification}'),
   pickLog: async () => {
     if (demo) return toast('예시 화면에서는 연결할 수 없습니다');
     if (!window.showOpenFilePicker) return pickFile('.txt,text/plain', t => readLog(t, true));
@@ -290,6 +316,7 @@ const A = {
   delTx: (v, el) => { if (!twice('t' + v, el, '한 번 더 누르면 삭제')) return; S.txs = S.txs.filter(t => t.id !== v); save(); close(); render(); toast('삭제했습니다'); },
   delCard: (v, el) => { if (!twice('c' + v, el, '한 번 더 누르면 삭제')) return; S.cards = S.cards.filter(c => c.id !== v); S.txs.forEach(t => { if (t.cardId === v) { t.cardId = ''; t.review = true; } }); delete S.perk[v]; save(); close(); render(); toast('카드를 삭제했습니다. 내역은 미지정으로 남아 있습니다.'); },
   budget: () => field('월 예산', 'budget', '한 달 예산(원)', S.budget, '비우면 예산 표시를 끕니다.'), salary: () => field('총급여', 'salary', '올해 총급여(원, 세전)', S.salary, '소득공제 문턱(25%) 계산에만 쓰고 이 기기에만 저장합니다.'),
+  fxInfo: () => { const r = C.rateOn(rates(), 'USD', today()), l = S.txs.filter(t => t.fx && !t.cancelled).sort((a, b) => b.ts - a.ts); open('해외결제 환율', `<p>${r ? `${md(r.date)} 한국수출입은행 전신환매도율 1달러 <b class="num">${r.rate.toLocaleString('ko-KR')}원</b>` : '아직 환율을 받지 못했습니다.'}</p><p class="sub" style="margin-top:8px">외화 결제는 결제일 환율에 해외 수수료를 더해 예상 원화로 계산합니다. 카드사는 승인일이 아니라 전표가 접수된 날의 환율로 청구하므로 실제 금액과 조금 다릅니다. 수수료율은 카드 수정에서 바꿀 수 있습니다.</p>${l.length ? `<h2>해외 결제 ${l.length}건</h2><div class="list">${l.slice(0, 50).map(txRow).join('')}</div>` : ''}`); },
   theme: () => { S.theme = ({ '': 'light', light: 'dark', dark: '' })[S.theme || '']; save(); render(); }, install: async () => { deferred.prompt(); await deferred.userChoice; deferred = null; render(); },
   csvAll: () => csv(S.txs, `카드노트_${today()}.csv`), csvBiz: () => csv(inYm(ym).filter(t => t.biz), `회사경비_${ym}.csv`),
   lock: () => open(key ? '암호 잠금' : '암호 잠금 켜기', key ? `<p>잠금이 켜져 있고 기록은 암호화되어 있습니다.</p><div class="btns">${btn('unlockOff', '잠금 끄기', 'btn del')}${btn('lockNow', '지금 잠그기', 'btn')}</div>` : `<form data-f="lock"><p>앱을 열 때 암호를 묻고, 기록을 암호화해 저장합니다. 암호를 잊으면 되살릴 방법이 없으니 백업도 함께 만들어 두세요.</p><label class="f">암호(6자 이상)<input name="a" type="password" minlength="6" autocomplete="new-password" required></label><label class="f">한 번 더<input name="b" type="password" autocomplete="new-password" required></label><div class="btns"><button class="btn">잠금 켜기</button></div></form>`),
@@ -303,16 +330,24 @@ document.addEventListener('click', e => { const el = e.target.closest('[data-a]'
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.dataset.money !== undefined || el.dataset.i === 'adv') { const n = num(el.value); el.value = n ? n.toLocaleString() : ''; }
+  if (el.dataset.i === 'cur') { const on = !!el.value; sheet.querySelectorAll('[data-fx]').forEach(x => x.hidden = !on); sheet.querySelector('[data-wl]').textContent = on ? '원화 금액' : '금액'; }
   if (el.dataset.i === 'q') { filt.q = el.value; $('#rows').innerHTML = listRows(); }
   if (el.dataset.i === 'adv') { form = { adv: el.value }; const d = document.createElement('div'); d.innerHTML = advise(); $('#adv').innerHTML = d.querySelector('#adv').innerHTML; form = null; }
 });
 const F = {
-  unlock: async f => { const box = await kv('readonly', s => s.get('state')); try { const slt = unb64(box.salt), k = await derive(f.pw.value, slt); S = validState(await unseal(box, k)); key = k; salt = slt; locked = false; E = null; toast(''); render(); approve(); waiting.splice(0).forEach(w => receive(...w)); autoSync(); } catch (e) { toast('암호가 맞지 않습니다'); f.pw.select(); } },
+  unlock: async f => { const box = await kv('readonly', s => s.get('state')); try { const slt = unb64(box.salt), k = await derive(f.pw.value, slt); S = validState(await unseal(box, k)); key = k; salt = slt; locked = false; E = null; toast(''); applyRates(); render(); approve(); waiting.splice(0).forEach(w => receive(...w)); autoSync(); } catch (e) { toast('암호가 맞지 않습니다'); f.pw.select(); } },
   tx: (f, id) => {
-    const amount = num(f.amount.value); if (!amount) return toast('금액을 넣어 주세요');
+    let amount = num(f.amount.value), est, fx; const old = S.txs.find(x => x.id === id) || {};
+    if (f.cur.value) {
+      fx = { cur: f.cur.value, amt: parseFloat(f.famt.value.replace(/,/g, '')) || 0 }; if (!(fx.amt > 0)) return toast('외화 금액을 넣어 주세요');
+      const same = old.est && amount === old.amount; // 예상액을 손대지 않았으면 바뀐 날짜·카드로 다시 계산
+      if (!amount || same) { amount = C.toWon(rates(), fx, f.date.value, C.fxFee(cardOf(f.cardId.value))); est = true; if (!amount) return toast('이 통화는 환율이 없습니다. 원화 금액을 넣어 주세요.'); }
+    }
+    if (!amount) return toast('금액을 넣어 주세요');
     let t = S.txs.find(x => x.id === id); const m = C.normMerchant(f.merchant.value); if (!t) S.txs.push(t = { id: uid(), app: 'manual' }); else if (f.cat.value === t.cat && m !== t.merchant && t.cat === 'etc') f.cat.value = C.categorize(m, S.learned);
     if (f.remember && f.remember.checked && f.cardId.value) { const c = cardOf(f.cardId.value); if (!(c.nums = c.nums || []).includes(t.last4)) c.nums.push(t.last4); S.txs.forEach(x => { if (!x.cardId && x.last4 === t.last4 && x.issuer === t.issuer) { x.cardId = c.id; if (x.amount && !/미확인/.test(x.merchant)) x.review = undefined; } }); }
-    Object.assign(t, { amount, merchant: m, cardId: f.cardId.value, date: f.date.value, time: f.time.value, ts: +new Date(f.date.value + 'T' + f.time.value), cat: f.cat.value, inst: +f.inst.value, free: f.free.checked, biz: f.biz.checked || undefined, noPerf: f.noPerf.checked || undefined, memo: f.memo.value.trim(), review: undefined, cancelled: f.cancelled ? f.cancelled.checked || undefined : undefined });
+    if (fx && !old.fx && f.cat.value === 'etc') f.cat.value = 'overseas';
+    Object.assign(t, { amount, fx, est, merchant: m, cardId: f.cardId.value, date: f.date.value, time: f.time.value, ts: +new Date(f.date.value + 'T' + f.time.value), cat: f.cat.value, inst: +f.inst.value, free: f.free.checked, biz: f.biz.checked || undefined, noPerf: f.noPerf.checked || undefined, memo: f.memo.value.trim(), review: undefined, cancelled: f.cancelled ? f.cancelled.checked || undefined : undefined });
     if (f.learn.checked) { S.learned[m] = t.cat; S.txs.forEach(x => { if (C.normMerchant(x.merchant) === m) x.cat = t.cat; }); }
     save(); close(); render(); toast('저장했습니다');
   },
@@ -320,13 +355,14 @@ const F = {
     const c = form.card, raw = f.nums.value.split(/[,\s]+/).filter(Boolean); if (raw.some(n => !/^\d{4}$/.test(n))) return toast('카드번호는 끝 4자리만 넣어 주세요');
     const m = thisYm(), pm = C.addYm(m, -1), cl = (v, d) => Math.min(31, Math.max(1, +v || d));
     Object.assign(c, { name: f.name.value.trim(), issuer: f.issuer.value, kind: f.kind.value, nums: raw, tiers: f.tiers.value.split(',').map(x => Math.round(parseFloat(x) * 1e4)).filter(x => x > 0).sort((a, b) => a - b), pay: { day: cl(f.pday.value, 14), endPrev: f.pend.value === '1', end: cl(f.pe.value, 31) }, perfNoFree: f.nofree.checked, color: f.color.value, closed: f.closed ? f.closed.checked : false });
+    { const v = parseFloat(f.fxfee.value), d = C.fxFee({ issuer: c.issuer }); c.fxFee = v >= 0 && v <= 10 && v !== d ? v : undefined; }
     c.picked = (c.choices || []).map((_, i) => +f['ch' + i].value);
     c.perfSet = c.perfSet || {}; if (f.pset.value) c.perfSet[pm] = num(f.pset.value); else delete c.perfSet[pm];
     c.perfAdd = c.perfAdd || {}; if (num(f.padd.value)) c.perfAdd[m] = num(f.padd.value); else delete c.perfAdd[m];
     if (f.grace.checked) { if (!(c.grace >= m)) c.grace = C.addYm(m, 1); } else c.grace = '';
     if (c.id) S.cards[S.cards.findIndex(x => x.id === c.id)] = c; else { c.id = uid(); S.cards.push(c); }
     S.txs.forEach(t => { if (!t.cardId && !t.wallet) { const id = C.matchCard({ issuer: t.issuer, last4: t.last4, check: false }, S.cards); if (id && t.last4) { t.cardId = id; if (t.amount && !/미확인/.test(t.merchant)) t.review = undefined; } } });
-    form = null; save(); if (navigator.storage && navigator.storage.persist && !demo) navigator.storage.persist(); close(); render(); toast('카드를 저장했습니다');
+    form = null; applyRates(); save(); if (navigator.storage && navigator.storage.persist && !demo) navigator.storage.persist(); close(); render(); toast('카드를 저장했습니다');
   },
   ai: f => { try { const s = f.j.value; cardForm(Object.assign(cleanCard(JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1))), { color: COLORS[S.cards.length % COLORS.length] })); toast('조건을 넣었습니다. 확인하고 저장하세요.'); } catch (e) { toast('읽을 수 없는 형식입니다. { 부터 } 까지 붙여넣어 주세요.'); } },
   paste: f => receive(C.split(f.t.value), 'paste'), budget: f => { S.budget = num(f.v.value); save(); close(); render(); }, salary: f => { S.salary = num(f.v.value); save(); close(); render(); },
@@ -342,15 +378,18 @@ function demoState() {
   s.cards = [mk('shinhan-simple-platinum', '1234', { color: COLORS[0] }), mk('shinhan-mrlife', '5678', { color: COLORS[4] }), mk('toss-check', '4321', { color: COLORS[2] })]; s.budget = 1500000; s.salary = 60000000;
   const M = [['스타벅스 시청점', 6300, 0], ['이마트 성수점', 83400, 1], ['GS25 서초점', 5200, 1], ['김밥천국', 9500, 0], ['쿠팡', 34900, 0], ['한국전력 전기요금', 48200, 1], ['SK텔레콤 통신요금', 59000, 1], ['넷플릭스', 17000, 0], ['서울약국', 7800, 1], ['카카오T 택시', 14300, 1], ['교보문고', 27000, 0], ['CU 역삼점', 3400, 2], ['한우갈비집', 96000, 0], ['파리바게뜨', 12800, 2], ['올리브영', 41200, 0], ['CGV 온라인', 28000, 0]];
   for (let k = 5; k >= 0; k--) M.forEach(([m, a, c], i) => { const y = C.addYm(thisYm(), -k), d = Math.min(1 + (i * 7 + 3) % 27, 28), date = y + '-' + String(d).padStart(2, '0'); if (date > today()) return; const amt = /넷플릭스|통신/.test(m) ? a : Math.round(a * (0.8 + ((i * 13 + k * 7) % 10) / 20) / 100) * 100, time = (/갈비|택시/.test(m) ? '21:' : '12:') + String(10 + i * 3).slice(0, 2); s.txs.push({ id: 'd' + k + '-' + i, cardId: s.cards[c].id, issuer: s.cards[c].issuer, last4: s.cards[c].nums[0], amount: amt, inst: /올리브영/.test(m) ? 3 : 1, free: true, date, time, ts: +new Date(date + 'T' + time), merchant: m, cat: C.categorize(m), biz: /교보/.test(m) || undefined }); });
+  for (let k = 2; k >= 0; k--) { const date = C.addYm(thisYm(), -k) + '-02'; if (date <= today()) s.txs.push({ id: 'f' + k, cardId: s.cards[0].id, issuer: 'shinhan', last4: '1234', amount: 0, fx: { cur: 'USD', amt: 20 }, inst: 1, date, time: '03:11', ts: +new Date(date + 'T03:11'), merchant: 'OPENAI *CHATGPT', cat: 'overseas' }); }
   return s;
 }
 /* ---------- 시작 ---------- */
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const rated = loadRates();
   try { const j = await (await fetch('cards.json')).json(); catalog = j.cards; catalog.checked = j.checked; } catch (e) { }
-  if (demo) { S = demoState(); return render(); }
+  if (demo) { S = demoState(); await rated; applyRates(); return render(); }
   try { const [r, b] = [await kv('readonly', s => s.get('rev')), await kv('readonly', s => s.get('state'))]; rev = r || 0; if (b && b.enc) locked = true; else if (b) S = validState(b); } catch (e) { toast('저장된 기록을 열지 못했습니다'); console.error(e); }
   render(); takeHash(); autoSync();
+  await rated; if (!locked && applyRates() && !sheet.open) render();
 })();
 addEventListener('hashchange', takeHash);
 document.addEventListener('visibilitychange', async () => { // 다른 창에서 바뀐 기록을 덮어쓰지 않게 다시 읽는다

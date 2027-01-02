@@ -80,6 +80,10 @@
 
   /* ---------- 메시지 해석 ---------- */
   const FX = 'USD|JPY|EUR|CNY|GBP|VND|THB|TWD|HKD|SGD|AUD|CAD|PHP|IDR|MYR';
+  const FX_ALIAS = { 'US$': 'USD', '$': 'USD', '€': 'EUR', '£': 'GBP', '달러': 'USD', '미달러': 'USD', '불': 'USD', '엔': 'JPY', '유로': 'EUR', '위안': 'CNY', 'CNH': 'CNY', 'RMB': 'CNY' };
+  const FX_PRE = '(?<![A-Za-z])(' + FX + '|CHF|NZD|CNH|RMB|US\\s?\\$|\\$|€|£)', FX_NUM = '((?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)';
+  const FX_RE = new RegExp(FX_PRE + '\\s?' + FX_NUM + '|' + FX_NUM + '\\s?(' + FX + '|CHF|NZD|CNH|RMB|US\\s?\\$|미달러|달러|불(?![가-힣])|엔(?![가-힣])|유로(?![가-힣])|위안)', 'i');
+  const FX_BOTH = new RegExp(FX_PRE + '\\s?' + FX_NUM + '|' + FX_NUM + '\\s?(' + FX + '|US\\s?\\$|달러)(?![A-Za-z])', 'i');
   const pad = n => String(n).padStart(2, '0');
   const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const hm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
@@ -104,23 +108,24 @@
     let amount = null, fx = null, m;
     const won = /(누적|잔액|총액|총누적|한도|할인|적립|캐시백|포인트)?[^\d\n원]{0,8}?(\d{1,3}(?:,\d{3})+|\d+)\s*원/g;
     while ((m = won.exec(flat))) { if (m[1]) continue; amount = +m[2].replace(/,/g, ''); break; }
-    if (amount == null) {
-      m = flat.match(new RegExp('(?:(' + FX + '|US\\$|\\$|€)\\s?([\\d,]+(?:\\.\\d+)?))|(?:([\\d,]+(?:\\.\\d+)?)\\s?(' + FX + '|달러|엔|유로|위안))', 'i'));
-      if (!m) return null;
-      const cur = (m[1] || m[4]).toUpperCase();
-      fx = { cur: ({ 'US$': 'USD', '$': 'USD', '€': 'EUR', '달러': 'USD', '엔': 'JPY', '유로': 'EUR', '위안': 'CNY' })[cur] || cur, amt: +(m[2] || m[3]).replace(/,/g, '') };
-      amount = 0;
+    const fm = flat.match(amount == null ? FX_RE : FX_BOTH); // 원화가 함께 적힌 글에서는 통화 기호가 분명할 때만 외화로 본다
+    if (fm) {
+      const cur = (fm[1] || fm[4]).toUpperCase().replace(/\s/g, '');
+      fx = { cur: FX_ALIAS[cur] || cur, amt: +(fm[2] || fm[3]).replace(/,/g, '') };
+      if (!fx.amt) fx = null;
     }
+    if (amount == null) { if (!fx) return null; amount = 0; }
     if (!amount && !fx) return null;
 
     const cancel = /취소/.test(flat);
     m = flat.match(/(\d{1,2})\s?개월/); let inst = m ? Math.max(1, +m[1]) : 1;
 
-    // 날짜·시각
+    // 날짜·시각 (외화 금액의 소수점을 날짜로 읽지 않게 먼저 뺀다)
+    const dt = fm ? flat.replace(fm[0], ' ') : flat;
     let y = recv.getFullYear(), mo, d, full = false;
-    if ((m = flat.match(/(20\d{2})[.\/\-년]\s?(\d{1,2})[.\/\-월]\s?(\d{1,2})/))) { y = +m[1]; mo = +m[2]; d = +m[3]; full = true; }
-    else if ((m = flat.match(/(?:^|[^\d])(\d{1,2})\/(\d{1,2})(?!\d)/)) || (m = flat.match(/(\d{1,2})월\s?(\d{1,2})일/)) || (m = flat.match(/(?:^|[^\d.])(\d{2})[.\-](\d{2})\s+\d{1,2}:\d{2}/))) { mo = +m[1]; d = +m[2]; }
-    const tm = flat.match(/(오전|오후)?\s?(\d{1,2}):(\d{2})/);
+    if ((m = dt.match(/(20\d{2})[.\/\-년]\s?(\d{1,2})[.\/\-월]\s?(\d{1,2})/))) { y = +m[1]; mo = +m[2]; d = +m[3]; full = true; }
+    else if ((m = dt.match(/(?:^|[^\d])(\d{1,2})\/(\d{1,2})(?!\d)/)) || (m = dt.match(/(\d{1,2})월\s?(\d{1,2})일/)) || (m = dt.match(/(?:^|[^\d.])(\d{2})[.\-](\d{2})\s+\d{1,2}:\d{2}/))) { mo = +m[1]; d = +m[2]; }
+    const tm = dt.match(/(오전|오후)?\s?(\d{1,2}):(\d{2})/);
     let H = recv.getHours(), M = recv.getMinutes();
     if (tm) { H = +tm[2]; M = +tm[3]; if (tm[1] === '오후' && H < 12) H += 12; if (tm[1] === '오전' && H === 12) H = 0; }
     if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) { mo = recv.getMonth() + 1; d = recv.getDate(); y = recv.getFullYear(); }
@@ -148,7 +153,8 @@
     cut(/https?:\/\/\S+/g);
     cut(/(?:총\s?)?누적\s?(?:금액|이용금액)?\s*[:：]?\s*[\d,]+\s*원?/g);
     cut(/(?:통장\s?|사용\s?가능\s?|가용\s?)?(?:잔액|잔여한도|한도)\s*[:：]?\s*[\d,]+\s*원?/g);
-    cut(new RegExp('(?:' + FX + '|US\\$|\\$|€)\\s?[\\d,]+(?:\\.\\d+)?|[\\d,]+(?:\\.\\d+)?\\s?(?:' + FX + '|달러|엔(?![가-힣])|유로|위안)', 'gi'));
+    cut(new RegExp(FX_RE.source, 'gi'));
+    cut(/미화|원화\s?(?:환산|금액)?|환산\s?금액|약(?=\s*\n)|≒|\(\s*\)/g);
     cut(/[\d,]+\s*원(?:을|이)?/g);
     cut(/\(?(?:일시불|\d{1,2}\s?개월(?:\s?할부)?|할부)\)?/g);
     cut(/20\d{2}[.\/\-년]\s?\d{1,2}[.\/\-월]\s?\d{1,2}일?/g);
@@ -224,7 +230,7 @@
     const cardId = p.wallet ? '' : matchCard(p, state.cards);
     const sameText = s => String(s || '').replace(/\s/g, '');
     if (!p.cancel) {
-      const dup = state.txs.find(t => !t.neg && t.amount === p.amount && JSON.stringify(t.fx || null) === JSON.stringify(p.fx || null) && near(t, 3) &&
+      const dup = state.txs.find(t => !t.neg && sameAmt(t, p) && near(t, 3) &&
         (sameText(t.raw) === sameText(p.raw) || t.wallet || p.wallet || (t.issuer === p.issuer && digitsOk(t.last4, p.last4) && t.app !== p.app)));
       if (dup) { // 문자·카톡·앱 알림이 같은 결제를 알린 경우: 정보가 더 많은 쪽으로 채운다
         if (dup.wallet && !p.wallet) { dup.wallet = false; dup.issuer = p.issuer; dup.last4 = p.last4; dup.cardId = cardId; dup.app = p.app; dup.review = !cardId; }
@@ -233,7 +239,7 @@
       }
     } else {
       if (state.txs.some(t => t.cancelRaw && t.cancelRaw === sameText(p.raw))) return 'dup';
-      const cand = state.txs.filter(t => !t.neg && !t.cancelled && t.amount === p.amount && !(!p.amount && !t.fx) && (!p.fx || (t.fx && t.fx.amt === p.fx.amt)) && t.ts <= p.ts + 864e5 && p.ts - t.ts < 120 * 864e5 && (p.wallet || t.issuer === p.issuer))
+      const cand = state.txs.filter(t => !t.neg && !t.cancelled && sameAmt(t, p) && t.ts <= p.ts + 864e5 && p.ts - t.ts < 120 * 864e5 && (p.wallet || t.issuer === p.issuer))
         .sort((a, b) => (sim(b.merchant, p.merchant) - sim(a.merchant, p.merchant)) || b.ts - a.ts)[0];
       if (cand && (sim(cand.merchant, p.merchant) || /미확인/.test(p.merchant))) { cand.cancelled = true; cand.cancelRaw = sameText(p.raw); return 'cancel'; }
       if (state.txs.some(t => t.neg && sameText(t.raw) === sameText(p.raw))) return 'dup';
@@ -246,8 +252,31 @@
     });
     return 'new';
   }
+  // 외화 결제는 원화 환산액이 아니라 외화 금액으로 같은 결제인지 가린다
+  const sameAmt = (t, p) => t.fx || p.fx ? !!(t.fx && p.fx && t.fx.cur === p.fx.cur && t.fx.amt === p.fx.amt) : t.amount === p.amount;
   const digitsOk = (a, b) => !a || !b || digitsMatch(a, b);
   function sim(a, b) { a = normMerchant(a).replace(/\s/g, ''); b = normMerchant(b).replace(/\s/g, ''); return a === b ? 2 : (a.length > 1 && b.length > 1 && (a.startsWith(b.slice(0, 4)) || b.startsWith(a.slice(0, 4)))) ? 1 : 0; }
+
+  /* ---------- 해외 결제 원화 환산 ---------- */
+  const FX_FEE = { shinhan: 1.18, kb: 1.25 };                // 국제브랜드 수수료 1% + 해외서비스 수수료
+  const fxFee = card => card && card.fxFee != null ? card.fxFee : FX_FEE[card && card.issuer] || 1.2;
+  /** 결제일(없으면 직전 고시일, 그것도 없으면 가장 이른 날)의 전신환매도율. rates = { 날짜: { 통화: 1단위 원화 } } */
+  function rateOn(rates, cur, date) {
+    const ds = Object.keys(rates || {}).filter(d => rates[d][cur]).sort(); if (!ds.length) return null;
+    const d = ds.filter(x => x <= date).pop() || ds[0]; return { date: d, rate: rates[d][cur] };
+  }
+  function toWon(rates, fx, date, fee) { const r = rateOn(rates, fx.cur, date); return r ? Math.round(fx.amt * r.rate * (1 + fee / 100)) : 0; }
+  /** 원화가 없거나 예상액인 해외 결제를 다시 계산한다. 직접 적은 확정액은 건드리지 않는다. */
+  function fillFx(state, rates) {
+    let n = 0;
+    for (const t of state.txs) {
+      if (!t.fx || (t.amount && !t.est)) continue;
+      const v = toWon(rates, t.fx, t.date, fxFee(state.cards.find(c => c.id === t.cardId))); if (!v || (v === t.amount && t.est)) continue;
+      t.amount = v; t.est = true; n++;
+      if (t.cardId && !/미확인/.test(t.merchant)) t.review = undefined;
+    }
+    return n;
+  }
 
   /* ---------- 월 계산 ---------- */
   const addYm = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
@@ -334,7 +363,7 @@
       const ex = card.perfNot || [];
       const need = rulesOf(card).some(r => r.perfOut), b = need ? benefit(card, ym) : null;
       for (const t of (by[card.id] || {})[ym] || []) {
-        if (t.noPerf || (t.noPerf !== false && (ex.includes(t.cat) || (card.perfNoFree && t.inst > 1 && t.free) || (card.perfDomestic && t.cat === 'overseas')))) continue;
+        if (t.noPerf || (t.noPerf !== false && (ex.includes(t.cat) || (card.perfNoFree && t.inst > 1 && t.free) || (card.perfDomestic && (t.fx || t.cat === 'overseas'))))) continue;
         const out = b && b.per[t.id] ? b.per[t.id].out : 0;
         sum += signed(t) * (1 - out);
       }
@@ -388,18 +417,18 @@
   function doubles(txs) { // 같은 카드·가맹점·금액이 10분 안에 두 번
     const l = txs.filter(t => !t.cancelled && !t.neg && !t.okDouble && t.amount).sort((a, b) => a.ts - b.ts), out = [];
     for (let i = 1; i < l.length; i++) for (let j = i - 1; j >= 0 && l[i].ts - l[j].ts <= 6e5; j--)
-      if (l[i].amount === l[j].amount && l[i].cardId === l[j].cardId && normMerchant(l[i].merchant) === normMerchant(l[j].merchant)) { out.push([l[j], l[i]]); break; }
+      if (sameAmt(l[i], l[j]) && l[i].cardId === l[j].cardId && normMerchant(l[i].merchant) === normMerchant(l[j].merchant)) { out.push([l[j], l[i]]); break; }
     return out;
   }
   const DEDUCT_NOT = ['tax', 'util', 'apt', 'phone', 'insurance', 'gift', 'overseas'];
   function yearDeduct(state, year) {
     let credit = 0, check = 0;
     for (const t of state.txs) {
-      if (!t.date.startsWith(year) || DEDUCT_NOT.includes(t.cat) || t.biz) continue;
+      if (!t.date.startsWith(year) || t.fx || DEDUCT_NOT.includes(t.cat) || t.biz) continue;
       const c = state.cards.find(c => c.id === t.cardId); if (c && c.kind === 'check') check += signed(t); else credit += signed(t);
     }
     return { credit, check };
   }
 
-  return { CATS, ISSUERS, WALLETS, issuerName, parse, split, readLog, ingest, matchCard, digitsMatch, categorize, normMerchant, hash, addYm, lastDay, signed, engine, rulesOf, billYm, bill, nextBill, recurring, doubles, yearDeduct, ymd, hm };
+  return { fxFee, rateOn, toWon, fillFx, CATS, ISSUERS, WALLETS, issuerName, parse, split, readLog, ingest, matchCard, digitsMatch, categorize, normMerchant, hash, addYm, lastDay, signed, engine, rulesOf, billYm, bill, nextBill, recurring, doubles, yearDeduct, ymd, hm };
 });

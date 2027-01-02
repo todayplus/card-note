@@ -1,5 +1,5 @@
 /* 앱 파일만 저장해 오프라인에서도 열리게 한다. 사용내역은 다루지 않는다. */
-const V = 'card-note-v3', FILES = ['./', 'index.html', 'style.css', 'core.js', 'app.js', 'cards.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const V = 'card-note-v4', FILES = ['./', 'index.html', 'style.css', 'core.js', 'app.js', 'cards.json', 'rates.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('card-note-v') && k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

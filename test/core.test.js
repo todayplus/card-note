@@ -87,7 +87,29 @@ test('알림 기록 파일: 줄바꿈이 있든 없든 건별로 읽고, 지난 
   assert.strictEqual(C.readLog(a + b, 1798262640000).length, 1); assert.strictEqual(C.readLog('일반 글').length, 0);
 });
 test('MacroDroid 알림 조건: 결제만 통과', () => {
-  const re = /^.*(\d ?원.*(승인|결제|취소|출금|사용)|(승인|결제|취소|출금|사용).*\d ?원|해외.{0,6}승인).*$/s;
+  const src = require('fs').readFileSync(__dirname + '/../app.js', 'utf8'), g = n => src.match(n)[1];
+  const M = g(/MONEY = String\.raw`([^`]+)`/), A = g(/ACT = '([^']+)'/), re = new RegExp(`^.*(${M}.*${A}|${A}.*${M}).*$`, 's');
+  for (const s of ['신한카드 해외승인 USD 20.00', '$20.00 결제', '20.00달러 승인', 'US$ 9.99 승인취소']) assert.ok(re.test(s), s);
   for (const c of cases) if (!/토스|카카오뱅크/.test(c[0])) assert.ok(re.test(c[1]), c[0]);
   assert.ok(re.test('4,200원 결제 | 세븐일레븐')); assert.ok(!re.test('오늘 저녁 뭐 먹어?')); assert.ok(!re.test('인증번호 123456'));
+});
+const USD = { '2026-12-24': { USD: 1450 }, '2026-12-29': { USD: 1460, JPY: 9.3 } };
+test('외화 표기', () => {
+  for (const [s, cur, amt, won, m] of [
+    ['신한카드(1234)해외승인 홍*동 USD 20.00 12/26 03:11 OPENAI', 'USD', 20, 0, 'OPENAI'], ['신한카드(1234)해외승인 US$1,234.56 12/26 03:11 AMAZON', 'USD', 1234.56, 0, 'AMAZON'],
+    ['[Web발신]\n현대카드 해외승인\n홍*동\n$9.99\n12/26 03:11\nNETFLIX.COM', 'USD', 9.99, 0, 'NETFLIX.COM'], ['삼성카드\n해외 승인 20.00달러\n12/26 03:11\nGITHUB', 'USD', 20, 0, 'GITHUB'],
+    ['KB국민카드1*3*승인 홍*동 12.30 USD 12/26 03:11 STEAM', 'USD', 12.3, 0, 'STEAM'], ['신한카드(1234)해외승인 JPY 1,500 12/26 13:11 LAWSON', 'JPY', 1500, 0, 'LAWSON'],
+    ['토스뱅크\n$20.00 (29,300원) 결제\nOPENAI', 'USD', 20, 29300, 'OPENAI']]) {
+    const r = P(s); assert.ok(r, s); assert.deepStrictEqual(r.fx, { cur, amt }, s); assert.strictEqual(r.amount, won, s); assert.strictEqual(r.merchant, m, s); assert.strictEqual(r.date, '2026-12-26', s);
+  }
+  assert.strictEqual(P('신한카드(1234)승인 12,000원 12/26 14:12 엔제리너스').fx, null);
+});
+test('외화 환산: 결제일 환율 + 수수료, 확정액은 유지, 중복·취소는 외화로 판단', () => {
+  const s = S([card('shinhan-simple-platinum')]), a = '신한카드(1234)해외승인 USD 20.00 12/26 03:11 OPENAI';
+  assert.strictEqual(C.ingest(s, P(a, 'sms'), '1'), 'new'); assert.strictEqual(s.txs[0].review, true);
+  assert.strictEqual(C.fillFx(s, USD), 1); assert.strictEqual(s.txs[0].amount, Math.round(20 * 1450 * 1.0118)); assert.ok(s.txs[0].est && !s.txs[0].review);
+  assert.strictEqual(C.ingest(s, P('신한카드\n' + a, 'talk'), '2'), 'dup');
+  s.txs[0].amount = 29999; s.txs[0].est = undefined; assert.strictEqual(C.fillFx(s, USD), 0); assert.strictEqual(s.txs[0].amount, 29999);
+  assert.strictEqual(C.ingest(s, P(a.replace('승인', '승인취소').replace('03:11', '09:00'), 'sms'), '3'), 'cancel');
+  assert.strictEqual(C.toWon(USD, { cur: 'VND', amt: 1000 }, '2026-12-26', 1), 0); assert.strictEqual(C.rateOn(USD, 'USD', '2026-12-01').date, '2026-12-24');
 });
